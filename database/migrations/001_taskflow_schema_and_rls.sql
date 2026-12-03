@@ -42,6 +42,16 @@ CREATE TABLE IF NOT EXISTS tasks (
   is_archived BOOLEAN NOT NULL DEFAULT FALSE,
   recurrence_pattern TEXT NOT NULL DEFAULT 'none' CHECK (recurrence_pattern IN ('none', 'daily', 'weekly', 'monthly', 'custom')),
   recurrence_interval INTEGER NOT NULL DEFAULT 1,
+  alarm_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  alarm_minutes_before INTEGER NOT NULL DEFAULT 10,
+  alarm_sound TEXT NOT NULL DEFAULT 'classic',
+  alarm_audio_data TEXT,
+  alarm_audio_name TEXT,
+  alarm_snoozed_until TIMESTAMPTZ,
+  last_alarm_triggered_date TEXT,
+  is_daily_task BOOLEAN NOT NULL DEFAULT FALSE,
+  last_daily_reset_date TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
   deleted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -101,6 +111,10 @@ CREATE TABLE IF NOT EXISTS activity_logs (
 CREATE TABLE IF NOT EXISTS user_preferences (
   user_id TEXT PRIMARY KEY REFERENCES users(uid) ON DELETE CASCADE,
   theme TEXT NOT NULL DEFAULT 'dark',
+  theme_preset TEXT NOT NULL DEFAULT 'editorial-dark',
+  accent_color TEXT NOT NULL DEFAULT '#C6F36B',
+  custom_alarm_audio_data TEXT,
+  custom_alarm_audio_name TEXT,
   default_priority TEXT NOT NULL DEFAULT 'Medium',
   default_task_view TEXT NOT NULL DEFAULT 'list',
   default_category_id UUID,
@@ -127,12 +141,113 @@ CREATE INDEX IF NOT EXISTS idx_subtasks_task_id ON subtasks(task_id);
 CREATE INDEX IF NOT EXISTS idx_focus_sessions_user_id ON focus_sessions(user_id, started_at);
 CREATE INDEX IF NOT EXISTS idx_activity_logs_user_id ON activity_logs(user_id, created_at DESC);
 
--- Row-Level Security (RLS) policies for user workspace isolation
+-- Idempotent column upgrades for existing databases
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS alarm_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS alarm_minutes_before INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS alarm_sound TEXT NOT NULL DEFAULT 'classic';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS alarm_audio_data TEXT;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS alarm_audio_name TEXT;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS alarm_snoozed_until TIMESTAMPTZ;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS last_alarm_triggered_date TEXT;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS is_daily_task BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS last_daily_reset_date TEXT;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS theme_preset TEXT NOT NULL DEFAULT 'editorial-dark';
+ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS accent_color TEXT NOT NULL DEFAULT '#C6F36B';
+ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS custom_alarm_audio_data TEXT;
+ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS custom_alarm_audio_name TEXT;
+
+-- Row-Level Security (RLS) policies for Supabase user workspace isolation
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tags ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE task_tags ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subtasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE recurring_rules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE focus_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE activity_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_preferences ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "users_self_access" ON users;
+CREATE POLICY "users_self_access" ON users
+  FOR ALL
+  TO authenticated
+  USING (uid = (SELECT auth.uid())::text)
+  WITH CHECK (uid = (SELECT auth.uid())::text);
+
+DROP POLICY IF EXISTS "categories_owner_access" ON categories;
+CREATE POLICY "categories_owner_access" ON categories
+  FOR ALL
+  TO authenticated
+  USING (user_id = (SELECT auth.uid())::text)
+  WITH CHECK (user_id = (SELECT auth.uid())::text);
+
+DROP POLICY IF EXISTS "tags_owner_access" ON tags;
+CREATE POLICY "tags_owner_access" ON tags
+  FOR ALL
+  TO authenticated
+  USING (user_id = (SELECT auth.uid())::text)
+  WITH CHECK (user_id = (SELECT auth.uid())::text);
+
+DROP POLICY IF EXISTS "tasks_owner_access" ON tasks;
+CREATE POLICY "tasks_owner_access" ON tasks
+  FOR ALL
+  TO authenticated
+  USING (user_id = (SELECT auth.uid())::text)
+  WITH CHECK (user_id = (SELECT auth.uid())::text);
+
+DROP POLICY IF EXISTS "task_tags_owner_access" ON task_tags;
+CREATE POLICY "task_tags_owner_access" ON task_tags
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM tasks
+      WHERE tasks.id = task_tags.task_id
+        AND tasks.user_id = (SELECT auth.uid())::text
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM tasks
+      WHERE tasks.id = task_tags.task_id
+        AND tasks.user_id = (SELECT auth.uid())::text
+    )
+  );
+
+DROP POLICY IF EXISTS "subtasks_owner_access" ON subtasks;
+CREATE POLICY "subtasks_owner_access" ON subtasks
+  FOR ALL
+  TO authenticated
+  USING (user_id = (SELECT auth.uid())::text)
+  WITH CHECK (user_id = (SELECT auth.uid())::text);
+
+DROP POLICY IF EXISTS "recurring_rules_owner_access" ON recurring_rules;
+CREATE POLICY "recurring_rules_owner_access" ON recurring_rules
+  FOR ALL
+  TO authenticated
+  USING (user_id = (SELECT auth.uid())::text)
+  WITH CHECK (user_id = (SELECT auth.uid())::text);
+
+DROP POLICY IF EXISTS "focus_sessions_owner_access" ON focus_sessions;
+CREATE POLICY "focus_sessions_owner_access" ON focus_sessions
+  FOR ALL
+  TO authenticated
+  USING (user_id = (SELECT auth.uid())::text)
+  WITH CHECK (user_id = (SELECT auth.uid())::text);
+
+DROP POLICY IF EXISTS "activity_logs_owner_access" ON activity_logs;
+CREATE POLICY "activity_logs_owner_access" ON activity_logs
+  FOR ALL
+  TO authenticated
+  USING (user_id = (SELECT auth.uid())::text)
+  WITH CHECK (user_id = (SELECT auth.uid())::text);
+
+DROP POLICY IF EXISTS "user_preferences_owner_access" ON user_preferences;
+CREATE POLICY "user_preferences_owner_access" ON user_preferences
+  FOR ALL
+  TO authenticated
+  USING (user_id = (SELECT auth.uid())::text)
+  WITH CHECK (user_id = (SELECT auth.uid())::text);

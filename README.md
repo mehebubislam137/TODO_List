@@ -9,7 +9,7 @@ TASKFLOW is a full-stack personal productivity workspace combining task manageme
 - **Database**: PostgreSQL with Drizzle ORM (`src/db/schema.ts`, `src/db/index.ts`, `database/migrations/001_taskflow_schema_and_rls.sql`).
 - **Authentication & Workspace Isolation**:
   - Opens directly into an active personal workspace with **zero login or registration barriers**.
-  - Establishes a cryptographically signed anonymous workspace session (`POST /api/auth/anonymous`) or verifies Firebase Auth ID tokens (`Authorization: Bearer <token>`).
+  - Establishes a cryptographically signed anonymous workspace session (`POST /api/auth/anonymous`) or verifies Supabase Auth access tokens (`Authorization: Bearer <token>`).
   - Every query and mutation enforces strict ownership filtering (`user_id = req.user.uid`).
 
 ## 2. Database Schema
@@ -27,8 +27,9 @@ TASKFLOW is a full-stack personal productivity workspace combining task manageme
 
 ## 3. Setup & Execution Instructions
 
-1. Configure environment variables (`.env.example`):
-   - `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD`
+1. Configure environment variables (`.env.example` -> `.env`):
+   - `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`
+   - Push the schema (`npm run db:push`) or run `database/migrations/001_taskflow_schema_and_rls.sql` in the Supabase SQL Editor.
 2. Run unit tests:
    ```bash
    npx --yes tsx --test src/utils/taskLogic.test.ts

@@ -1,3 +1,4 @@
+import { supabase } from '../lib/supabase';
 import {
   AlarmSoundType,
   CategoryItem,
@@ -135,9 +136,15 @@ export interface WorkspaceBootstrapData {
   analytics: AnalyticsData;
 }
 
-// In-memory bearer token (never stores raw auth tokens in localStorage)
+// In-memory bearer token for anonymous fallback (never stores raw auth tokens in localStorage)
 let activeAccessToken: string | null = null;
 const SESSION_UID_HINT_KEY = 'taskflow_anon_uid_hint';
+
+if (supabase) {
+  supabase.auth.onAuthStateChange((_event, session) => {
+    activeAccessToken = session?.access_token ?? null;
+  });
+}
 
 export function setAccessToken(token: string | null) {
   activeAccessToken = token;
@@ -147,8 +154,16 @@ export function getAccessToken(): string | null {
   return activeAccessToken;
 }
 
-async function ensureSessionToken(): Promise<string> {
-  if (activeAccessToken) return activeAccessToken;
+async function ensureSessionToken(forceRefresh: boolean = false): Promise<string> {
+  if (supabase) {
+    const { data } = await supabase.auth.getSession();
+    if (data.session?.access_token) {
+      activeAccessToken = data.session.access_token;
+      return activeAccessToken;
+    }
+  }
+
+  if (!forceRefresh && activeAccessToken) return activeAccessToken;
 
   let existingUid: string | undefined;
   try {
@@ -179,7 +194,8 @@ async function ensureSessionToken(): Promise<string> {
 
 async function apiRequest<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  retryOnUnauthorized: boolean = true
 ): Promise<T> {
   const token = await ensureSessionToken();
   const res = await fetch(path, {
@@ -190,6 +206,14 @@ async function apiRequest<T>(
       ...(options.headers || {}),
     },
   });
+
+  if (res.status === 401 && retryOnUnauthorized) {
+    activeAccessToken = null;
+    if (supabase) {
+      await supabase.auth.refreshSession().catch(() => null);
+    }
+    return apiRequest<T>(path, options, false);
+  }
 
   const json = await res.json().catch(() => ({
     success: false,

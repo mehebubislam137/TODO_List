@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
-import { adminAuth } from '../lib/firebase-admin.ts';
+import { getSupabaseAdmin } from '../lib/supabase-admin.ts';
 
 const WORKSPACE_TOKEN_SECRET =
   process.env.WORKSPACE_TOKEN_SECRET ||
@@ -103,13 +103,32 @@ export const requireAuth = async (
     return next();
   }
 
-  // 2. Otherwise verify Firebase ID Token via Firebase Admin
+  // 2. Otherwise verify Supabase Auth access token
   try {
-    const decoded = await adminAuth.verifyIdToken(token);
+    const supabaseAdmin = getSupabaseAdmin();
+    if (!supabaseAdmin) {
+      return res.status(401).json({
+        success: false,
+        message:
+          'Unauthorized: Supabase authentication is not configured on the server.',
+      });
+    }
+
+    const { data, error } = await supabaseAdmin.auth.getUser(token);
+    if (error || !data.user) {
+      return res.status(401).json({
+        success: false,
+        message: 'Unauthorized: Invalid or expired session token.',
+      });
+    }
+
+    const user = data.user;
     req.user = {
-      uid: decoded.uid,
-      email: decoded.email || `${decoded.uid}@workspace.taskflow.local`,
-      isAnonymous: decoded.firebase?.sign_in_provider === 'anonymous',
+      uid: user.id,
+      email: user.email || `${user.id}@workspace.taskflow.local`,
+      isAnonymous: Boolean(
+        user.is_anonymous || user.app_metadata?.provider === 'anonymous'
+      ),
     };
     return next();
   } catch (error) {

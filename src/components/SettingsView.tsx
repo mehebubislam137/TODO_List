@@ -13,8 +13,7 @@ import {
   Upload,
   Volume2,
 } from 'lucide-react';
-import { signInWithPopup } from 'firebase/auth';
-import { auth, googleAuthProvider } from '../lib/firebase';
+import { supabase } from '../lib/supabase';
 import { api, setAccessToken, UserPreferences } from '../services/api';
 import { CategoryItem, TaskPriority } from '../utils/taskLogic';
 import {
@@ -209,17 +208,44 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleOptionalGoogleLink = async () => {
+    if (!supabase) {
+      setExportStatus(
+        'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment.'
+      );
+      return;
+    }
     try {
-      const cred = await signInWithPopup(auth, googleAuthProvider);
-      const token = await cred.user.getIdToken();
-      setAccessToken(token);
-      await onWorkspaceReload();
-      setSavedBanner(`Switched to verified Google workspace (${cred.user.email}).`);
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+        },
+      });
+      if (error) throw error;
+      if (!data?.url) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (sessionData.session?.access_token) {
+          setAccessToken(sessionData.session.access_token);
+          await onWorkspaceReload();
+          setSavedBanner(
+            `Switched to verified Google workspace (${sessionData.session.user.email || 'connected'}).`
+          );
+        }
+      }
     } catch (err: any) {
       setExportStatus(
-        err.message || 'Google Sign-In popup closed or unavailable in this browser.'
+        err.message || 'Google Sign-In unavailable in this browser.'
       );
     }
+  };
+
+  const handleSupabaseSignOut = async () => {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    setAccessToken(null);
+    await onWorkspaceReload();
+    setSavedBanner('Signed out and returned to isolated anonymous workspace.');
   };
 
   const shortcuts = [
@@ -899,13 +925,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     Download regular JSON backups above or optionally bind a Google
                     account below for cross-device access.
                   </p>
-                  {workspaceUser.isAnonymous && (
+                  {workspaceUser.isAnonymous ? (
                     <button
                       type="button"
                       onClick={handleOptionalGoogleLink}
                       className="mt-2 border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
                     >
                       Optional: Sync with Google Workspace Account
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleSupabaseSignOut}
+                      className="mt-2 border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--status-danger)]"
+                    >
+                      Sign Out (Switch to Anonymous Workspace)
                     </button>
                   )}
                 </div>
