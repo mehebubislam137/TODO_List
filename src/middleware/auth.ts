@@ -4,6 +4,7 @@ import { getSupabaseAdmin } from '../lib/supabase-admin.ts';
 
 const WORKSPACE_TOKEN_SECRET =
   process.env.WORKSPACE_TOKEN_SECRET ||
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
   `taskflow-workspace-secret-${process.env.SQL_DB_NAME || 'default'}`;
 
 export interface AuthenticatedUser {
