@@ -178,9 +178,14 @@ async function ensureSessionToken(forceRefresh: boolean = false): Promise<string
     body: JSON.stringify({ existingUid }),
   });
 
-  const json = await res.json();
-  if (!res.ok || !json.success || !json.data?.token) {
-    throw new Error(json.message || 'Failed to establish anonymous session');
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.success || !json?.data?.token) {
+    const message =
+      json?.message ||
+      (res.status === 404
+        ? 'Backend API (/api/auth/anonymous) returned 404. Run "npm run dev" and open http://localhost:3000 (not a static-only host or Vite-only port).'
+        : `Failed to establish anonymous session (HTTP ${res.status})`);
+    throw new Error(message);
   }
 
   activeAccessToken = json.data.token;
